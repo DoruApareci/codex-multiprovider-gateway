@@ -66,7 +66,12 @@ async def test_models_merge_and_openaI_credentials_only_go_to_chatgpt(settings, 
     async with await client_for(settings) as client:
         r = await client.get("/backend-api/codex/models?client_version=0.1", headers=auth_headers())
     assert r.status_code == 200
-    assert {m["slug"] for m in r.json()["models"]} == {"gpt-6-sol", "glm-5.3", "glm-5.3-flash"}
+    assert {m["slug"] for m in r.json()["models"]} == {"gpt-6-sol", "glm-5.4", "glm-5.3", "glm-5.3-flash"}
+    glm54 = next(m for m in r.json()["models"] if m["slug"] == "glm-5.4")
+    assert glm54["input_modalities"] == ["text", "image"]
+    assert glm54["context_window"] == 1000000
+    assert glm54["default_reasoning_level"] == "max"
+    assert [level["effort"] for level in glm54["supported_reasoning_levels"]] == ["low", "high", "max"]
     flash = next(m for m in r.json()["models"] if m["slug"] == "glm-5.3-flash")
     assert flash["description"] == settings.routes["glm-5.3-flash"].metadata["description"]
     assert "GLM-5.3-Flash" in flash["description"]
@@ -76,7 +81,7 @@ async def test_models_merge_and_openaI_credentials_only_go_to_chatgpt(settings, 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("model", ["glm-5.3", "glm-5.3-flash"])
+@pytest.mark.parametrize("model", ["glm-5.4", "glm-5.3", "glm-5.3-flash"])
 async def test_zai_streaming_and_credential_isolation(settings, monkeypatch, model):
     events = b'event: response.completed\ndata: {"type":"response.completed"}\n\n'
     def handler(req):
@@ -190,6 +195,32 @@ def test_optional_models_hidden_without_keys(settings):
     assert "deepseek-v4-pro" in settings.skipped
     assert "kimi-k3" in settings.skipped
     assert "google-neon" in settings.skipped
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model", ["glm-5.3-flash", "google-hydrogen"])
+async def test_chatgpt_quota_does_not_block_external_routes(monkeypatch, model):
+    cfg = load(LITELLM_MASTER_KEY="sk-internal-translator")
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.host)
+        if request.url.host == "chatgpt.com":
+            return streamed(429, b'{"error":{"code":"usage_limit_reached"}}')
+        expected_host = "api.z.ai" if model == "glm-5.3-flash" else "translator"
+        assert request.url.host == expected_host
+        assert json.loads(request.content)["model"] == model
+        assert request.headers["authorization"] != CHATGPT_TOKEN
+        assert "chatgpt-account-id" not in request.headers
+        return streamed(200, b'{"output":[]}')
+
+    fake_upstream(monkeypatch, handler)
+    async with await client_for(cfg) as client:
+        exhausted = await client.post("/v1/responses", json={"model": "gpt-6-sol"}, headers=auth_headers())
+        external = await client.post("/v1/responses", json={"model": model}, headers=auth_headers())
+    assert exhausted.status_code == 429
+    assert external.status_code == 200
+    assert len(seen) == 2
 
 
 @pytest.mark.asyncio

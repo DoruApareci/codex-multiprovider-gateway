@@ -9,7 +9,7 @@ A local **experimental single-user** multi-provider gateway for the **Codex Wind
 - Add providers/models through `providers.yaml`, without editing `gateway.py`.
 - Reject unknown model aliases instead of accidentally forwarding them to OpenAI.
 
-This is not a published product or verified against your real Windows Codex authentication. **17 tests pass using mocked upstream APIs**, including SSE forwarding, tool-output payload pass-through, and credential isolation. End-to-end agent/tool behavior for each real model still requires testing in your Windows installation.
+This is not a published product or verified against your real Windows Codex authentication. **20 tests pass using mocked upstream APIs**, including SSE forwarding, tool-output payload pass-through, and credential isolation. End-to-end agent/tool behavior for each real model still requires testing in your Windows installation.
 
 ## Quick start: GLM + your ChatGPT GPT models
 
@@ -58,6 +58,14 @@ env_http_headers = { "X-Local-Gateway-Key" = "CODEX_LOCAL_GATEWAY_KEY" }
 ```
 
 **Why this is not ordinary LiteLLM-only setup:** Your OpenAI traffic remains backed by your **ChatGPT subscription** and OpenAI's ChatGPT Codex backend. It does not use `api.openai.com/v1` and does not need `OPENAI_API_KEY`. External providers bill through their own API accounts/plans.
+
+## GLM-5.4
+
+`glm-5.4` is enabled in `providers.yaml` and uses your existing `Z_AI_KEY` and Z.ai Responses endpoint. Its dedicated catalog, `catalog/glm-5.4.json`, advertises text/image input, a 1,000,000-token context window, and low/high/max reasoning with max as the model default. Codex's `model_reasoning_effort` can override that default. Z.ai documents up to 128K output tokens; that limit is descriptive and is not enforced by the catalog.
+
+Z.ai currently makes GLM-5.4 available through the GLM Coding Plan, including Lite. Standard Model API availability is separate. Sources: [model specifications](https://docs.z.ai/guides/llm/glm-5.4), [Coding Plan setup and reasoning options](https://docs.z.ai/devpack/latest-model).
+
+Restart the gateway with `docker compose restart gateway`, then refresh or restart Codex and select **GLM-5.4 (Z.ai)**. Existing defaults are unchanged.
 
 ## Add Azure OpenAI
 
@@ -203,6 +211,7 @@ Then request a follow-up edit and confirm the file changes. A text-only answer d
 | Route | API path | Authentication |
 | --- | --- | --- |
 | GPT models returned by account catalog | `https://chatgpt.com/backend-api/codex/responses` | Original ChatGPT bearer + account ID |
+| `glm-5.4` | `https://api.z.ai/api/v1/responses` | Z_AI_KEY only |
 | `glm-5.3` | `https://api.z.ai/api/v1/responses` | Z_AI_KEY only |
 | `glm-5.3-flash` | `https://api.z.ai/api/v1/responses` | Z_AI_KEY only |
 | `azure-gpt` | `${AZURE_OPENAI_BASE_URL}/responses` | Azure `api-key` only |
@@ -216,6 +225,7 @@ The local shared key and provider credentials live in `.env` as **plaintext**. R
 
 ## Caveats / troubleshooting
 
+- **Desktop Send disabled after ChatGPT quota runs out:** This matches an open Codex Desktop issue where the signed-in account's quota can block local message submission even when a custom model has independent capacity ([Windows report #60545](https://github.com/openai/codex/issues/60545), [CLI comparison #48816](https://github.com/openai/codex/issues/48816)). Changing the model inside `LOCAL_GATEWAY` does not change the app's ChatGPT sign-in. The proxy cannot process a request the app never submits. As a temporary fallback, open PowerShell in your target workspace and run `codex -c 'model_provider="LOCAL_GATEWAY"' --model glm-5.3-flash` or replace the model with `google-hydrogen`; this uses the existing gateway and credentials through the CLI. Do not merely flip `requires_openai_auth` to false: the current mixed gateway expects a ChatGPT bearer for its authenticated catalog and subscription forwarding. An external-only provider would need independent authentication and catalog endpoints, and would still require verification against the desktop's account-wide quota gate. Mocked tests confirm an OpenAI HTTP 429 does not block subsequent GLM or Google requests at the gateway; this does not reproduce or repair the desktop UI bug.
 - **OpenAI account availability:** Only models returned by the signed-in ChatGPT catalog are routed to OpenAI. Your ChatGPT subscription access is not transferable to other services.
 - **Older threads:** The Codex app may keep the original provider in old conversations. Fork or create a new chat for the gateway provider.
 - **Model picker:** `model_catalog_json` overrides `model_catalog_url`; remove it. Ensure the Windows desktop process inherits `CODEX_LOCAL_GATEWAY_KEY` (relaunch it fully).

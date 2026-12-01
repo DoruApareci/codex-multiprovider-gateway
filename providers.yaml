@@ -56,6 +56,12 @@ models:
     strip_fields: [prompt_cache_key]
     enabled: true
 
+  - slug: glm-5.4
+    provider: zai
+    upstream_model: glm-5.4
+    metadata_file: catalog/glm-5.4.json
+    enabled: true
+
   - slug: glm-5.3
     provider: zai
     upstream_model: glm-5.3
